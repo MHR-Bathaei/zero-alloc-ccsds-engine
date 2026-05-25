@@ -7,3 +7,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Build the mock satellite generator
 add_executable(satellite_generator src/generator.cpp)
+
+# Build the core telemetry parser engine
+add_executable(telemetry_parser src/parser.cpp)
