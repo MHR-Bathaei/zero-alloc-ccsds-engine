@@ -12,13 +12,15 @@ In modern aerospace telemetry architectures, processing downlinked packet data w
 ### 1. Bitwise Demultiplexing Routing Matrix
 Header extraction utilizes direct bitwise shifts and masking routines to parse raw binary network-byte-order packet envelopes without copying structures prematurely.
 
+```text
 +-----------------------------------------------------------------------+
-|                       6-Byte CCSDS Primary Header                      |
+|                      6-Byte CCSDS Primary Header                      |
 +-----------------------------------+-----------------------------------+
 |  Word 1: Version/Type/APID (16b)  |  Word 2: Sequence Control (16b)   |
 +-----------------------------------+-----------------------------------+
-|               Word 3: Packet Data Length (16b)                         |
+|                   Word 3: Packet Data Length (16b)                    |
 +-----------------------------------------------------------------------+
+```
 
 ### 2. Strict Memory Model
 * **Zero-Heap Allocations:** Bypasses `new`, `malloc`, and resizing containers within the execution loops to ensure consistent processing deadlines.
