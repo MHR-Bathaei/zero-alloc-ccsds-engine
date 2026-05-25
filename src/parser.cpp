@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <array>
 #include <chrono>
+#include <cstring> // Required for safe memory copying
 
-// Formatted structure to hold our extracted data
 struct CCSDSHeader {
     uint8_t  version;
     uint8_t  type;
@@ -15,28 +15,38 @@ struct CCSDSHeader {
     uint16_t packetLength;
 };
 
-// ZERO-ALLOCATION: Statically allocate the maximum possible payload size (64KB) on the stack.
-// This prevents memory fragmentation and heap-allocation overhead during the runtime loop.
+// Physics Payload Structure
+struct SciencePayload {
+    float velocityX;
+    float velocityY;
+    float velocityZ;
+    float coreTemp;
+};
+
 constexpr size_t MAX_PAYLOAD_SIZE = 65536;
 std::array<uint8_t, MAX_PAYLOAD_SIZE> payloadBuffer;
 
-// Bitwise extraction engine
 void parseCCSDSHeader(const uint8_t* rawBytes, CCSDSHeader& header) {
-    // Word 1 (Bytes 0 & 1): Combine, then mask out Version, Type, and APID
     uint16_t word1 = (rawBytes[0] << 8) | rawBytes[1];
     header.version    = (word1 >> 13) & 0x07;
     header.type       = (word1 >> 12) & 0x01;
     header.secHdrFlag = (word1 >> 11) & 0x01;
     header.apid       = word1 & 0x07FF;
 
-    // Word 2 (Bytes 2 & 3): Combine, then mask out Sequence Flags and Count
     uint16_t word2 = (rawBytes[2] << 8) | rawBytes[3];
     header.seqFlags = (word2 >> 14) & 0x03;
     header.seqCount = word2 & 0x3FFF;
 
-    // Word 3 (Bytes 4 & 5): Packet Length
     uint16_t word3 = (rawBytes[4] << 8) | rawBytes[5];
     header.packetLength = word3;
+}
+
+// Extract floats safely to avoid Strict Aliasing UB
+void parseSciencePayload(const uint8_t* payloadBytes, SciencePayload& payload) {
+    std::memcpy(&payload.velocityX, payloadBytes, sizeof(float));
+    std::memcpy(&payload.velocityY, payloadBytes + 4, sizeof(float));
+    std::memcpy(&payload.velocityZ, payloadBytes + 8, sizeof(float));
+    std::memcpy(&payload.coreTemp, payloadBytes + 12, sizeof(float));
 }
 
 int main() {
@@ -48,40 +58,46 @@ int main() {
         return 1;
     }
 
-    std::cout << "🚀 Initiating Zero-Allocation CCSDS Parser..." << std::endl;
+    std::cout << "🚀 Initiating Payload Demultiplexing..." << std::endl;
 
     uint8_t headerBuffer[6];
     CCSDSHeader currentHeader;
+    SciencePayload currentPayload;
+    
     int processedPackets = 0;
-    int targetApidCount = 0;
+    double totalTemperature = 0.0; // To prove our math works
+    float maxVelocityX = 0.0f;
 
-    // Start performance timer
     auto startTime = std::chrono::high_resolution_clock::now();
 
-    // The core ingestion loop
     while (inFile.read(reinterpret_cast<char*>(headerBuffer), 6)) {
         parseCCSDSHeader(headerBuffer, currentHeader);
         
-        // According to CCSDS standard, actual payload size is (packetLength + 1)
         size_t actualPayloadBytes = currentHeader.packetLength + 1;
-
-        // Read the payload directly into our pre-allocated static buffer
         inFile.read(reinterpret_cast<char*>(payloadBuffer.data()), actualPayloadBytes);
 
+        // If it's our Science Payload, decode the physics data
         if (currentHeader.apid == 104) {
-            targetApidCount++;
+            parseSciencePayload(payloadBuffer.data(), currentPayload);
+            
+            totalTemperature += currentPayload.coreTemp;
+            if (currentPayload.velocityX > maxVelocityX) {
+                maxVelocityX = currentPayload.velocityX;
+            }
         }
         processedPackets++;
     }
 
-    // Stop performance timer
     auto endTime = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double, std::milli> latency = endTime - startTime;
 
-    std::cout << "✅ Ingestion Complete." << std::endl;
+    double averageTemp = totalTemperature / processedPackets;
+
+    std::cout << "✅ Decoding Complete." << std::endl;
     std::cout << "-----------------------------------" << std::endl;
     std::cout << "Total Packets Parsed : " << processedPackets << std::endl;
-    std::cout << "Science APID (104)   : " << targetApidCount << std::endl;
+    std::cout << "Max X-Velocity       : " << maxVelocityX << " m/s" << std::endl;
+    std::cout << "Average Core Temp    : " << averageTemp << " °C" << std::endl;
     std::cout << "Total Loop Latency   : " << latency.count() << " ms" << std::endl;
     std::cout << "-----------------------------------" << std::endl;
 
